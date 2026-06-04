@@ -88,8 +88,7 @@ jQuery(function ($) {
         var repeatFields = [
             'woocommerce_blink_repeat_frequency',
             'woocommerce_blink_repeat_frequency_duration',
-            'woocommerce_blink_repeat_installments',
-            'woocommerce_blink_repeat_transaction_type'
+            'woocommerce_blink_repeat_installments'
         ];
 
         function toggleRepeatFields() {

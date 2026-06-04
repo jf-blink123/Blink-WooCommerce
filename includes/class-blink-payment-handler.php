@@ -259,6 +259,165 @@ class Blink_Payment_Handler {
 		return $return_arr;
 	}
 
+	/**
+	 * Create a repeat payment schedule from the live payment intent and card token.
+	 *
+	 * This mirrors blink_process_credit_card() but targets the repeat-payments
+	 * endpoint. The single call takes the first payment and sets up the recurring
+	 * schedule, returning a 3DS acsform for ECOM ( handled exactly like the standard
+	 * card flow ) or the schedule JSON for MOTO.
+	 *
+	 * @see https://api-docs.blinkpayment.co.uk/apidocs/create-repeat-payment
+	 *
+	 * @param WC_Order $order   Order object.
+	 * @param array    $request Checkout request data.
+	 * @return array { success, redirect_url, error }
+	 */
+	public function blink_process_repeat_payment( $order, $request ) {
+		Blink_Logger::log( 'process_repeat_payment called', array( 'order_id' => $order->get_id() ) );
+
+		$amount = (float) $order->get_total();
+		if ( empty( $amount ) ) {
+			Blink_Logger::log( 'process_repeat_payment: empty amount' );
+			return array(
+				'success'      => false,
+				'redirect_url' => false,
+				'error'        => 'Invalid order.',
+			);
+		}
+
+		$return_arr = array(
+			'success'      => false,
+			'redirect_url' => false,
+			'error'        => false,
+		);
+
+		if ( ! empty( $request['paymenttoken'] ) ) {
+			$request['paymentToken'] = $request['paymenttoken'];
+		}
+
+		$order_id = $order->get_id();
+		if ( empty( $this->token['access_token'] ) || empty( $this->intent['payment_intent'] ) ) {
+			return $return_arr;
+		}
+
+		$frequency    = $this->gateway->repeat_frequency;
+		$duration     = max( 1, (int) $this->gateway->repeat_frequency_duration );
+		$installments = max( 1, (int) $this->gateway->repeat_installments );
+		$amount       = wc_format_decimal( $amount, 2 );
+
+		if ( ! empty( $_SERVER['HTTP_X_FORWARDED_FOR'] ) ) {
+			$ip = explode( ',', sanitize_text_field( wp_unslash( $_SERVER['HTTP_X_FORWARDED_FOR'] ) ) )[0];
+		} else {
+			$ip = isset( $_SERVER['REMOTE_ADDR'] ) ? sanitize_text_field( wp_unslash( $_SERVER['REMOTE_ADDR'] ) ) : '';
+		}
+
+		$request_data = array(
+			'payment_type'            => 'fixed_schedule',
+			'payment_intent'          => $this->intent['payment_intent'],
+			'paymentToken'            => $request['paymentToken'],
+			'type'                    => $request['type'],
+			'customer_email'          => ! empty( $request['customer_email'] ) ? $request['customer_email'] : $order->get_billing_email(),
+			'customer_name'           => ! empty( $request['customer_name'] ) ? $request['customer_name'] : $order->get_billing_first_name() . ' ' . $order->get_billing_last_name(),
+			'customer_address'        => ! empty( $request['customer_address'] ) ? $request['customer_address'] : trim( $order->get_billing_address_1() . ', ' . $order->get_billing_address_2(), ', ' ),
+			'customer_postcode'       => ! empty( $request['customer_postcode'] ) ? $request['customer_postcode'] : $order->get_billing_postcode(),
+			'reference'               => 'WC-' . $order_id,
+			'currency'                => get_woocommerce_currency(),
+			'frequency'               => $frequency,
+			'frequency_duration'      => $duration,
+			'first_amount'            => $amount,
+			'recurring_amount'        => $amount,
+			'is_limited_installments' => true,
+			'installments'            => $installments,
+			'merchant_data'           => blink_get_payment_information( $order_id ),
+			'device_timezone'          => isset( $request['device_timezone'] ) ? $request['device_timezone'] : '',
+			'device_capabilities'      => isset( $request['device_capabilities'] ) ? $request['device_capabilities'] : '',
+			'device_accept_language'   => isset( $request['device_accept_language'] ) ? $request['device_accept_language'] : '',
+			'device_screen_resolution' => isset( $request['device_screen_resolution'] ) ? $request['device_screen_resolution'] : '',
+			'remote_address'           => $ip,
+			'device_ip_address'        => $ip,
+		);
+
+		$url = $this->gateway->host_url . '/pay/v1/repeat-payments';
+		Blink_Logger::log( 'blink_process_repeat_payment() POST repeat-payments', $request_data );
+		$response = wp_remote_post(
+			$url,
+			array(
+				'method'  => 'POST',
+				'headers' => array(
+					'Authorization'   => 'Bearer ' . $this->token['access_token'],
+					'user-agent'      => ! empty( $_SERVER['HTTP_USER_AGENT'] ) ? sanitize_text_field( wp_unslash( $_SERVER['HTTP_USER_AGENT'] ) ) : '',
+					'accept'          => ! empty( $_SERVER['HTTP_ACCEPT'] ) ? sanitize_text_field( wp_unslash( $_SERVER['HTTP_ACCEPT'] ) ) : '',
+					'accept-encoding' => 'gzip, deflate, br',
+					'accept-charset'  => 'charset=utf-8',
+				),
+				'body'    => $request_data,
+			)
+		);
+		Blink_Logger::log( 'blink_process_repeat_payment() POST repeat-payments', Blink_Logger::http_response_context( $response ) );
+
+		if ( is_wp_error( $response ) ) {
+			return array();
+		}
+
+		$api_body = json_decode( wp_remote_retrieve_body( $response ), true );
+		if ( 200 == wp_remote_retrieve_response_code( $response ) ) {
+			$return_arr['success'] = true;
+
+			if ( isset( $api_body['acsform'] ) ) {
+				$threedToken = $api_body['acsform'];
+				set_transient( 'blink_3d_process' . $order_id, $threedToken, 300 );
+				$nonce = wp_generate_uuid4();
+				set_transient( 'blink_3d_challenge_token_' . $order_id, $nonce, 300 );
+				$return_arr['redirect_url'] = blink_get_3ds_challenge_url( $order_id, $nonce );
+			} elseif ( isset( $api_body['url'] ) ) {
+				$return_arr['redirect_url'] = $api_body['url'];
+			}
+
+			// MOTO returns the schedule data immediately; record it. ECOM delivers the
+			// schedule id on the return URL after 3DS, so it may be empty here.
+			$schedule_id = $this->gateway->repeat_handler->blink_extract_schedule_id( $api_body );
+			if ( ! empty( $schedule_id ) ) {
+				$order->update_meta_data( '_blink_repeat_schedule_id', $schedule_id );
+				$order->save();
+				$order->add_order_note(
+					sprintf(
+						/* translators: 1: schedule id, 2: number of payments, 3: every N, 4: frequency unit. */
+						__( 'Blink repeat schedule created (Schedule ID: %1$s) — %2$d payments, every %3$d %4$s.', 'blink-payment-gateway-for-woocommerce' ),
+						$schedule_id,
+						$installments,
+						$duration,
+						$frequency
+					)
+				);
+			} else {
+				$order->add_order_note(
+					sprintf(
+						/* translators: 1: number of payments, 2: every N, 3: frequency unit. */
+						__( 'Blink repeat schedule requested — %1$d payments, every %2$d %3$s.', 'blink-payment-gateway-for-woocommerce' ),
+						$installments,
+						$duration,
+						$frequency
+					)
+				);
+			}
+			Blink_Logger::log( 'process_repeat_payment success', array( 'redirect_url' => $return_arr['redirect_url'], 'schedule_id' => $schedule_id ) );
+		} else {
+			if ( isset( $api_body['url'] ) ) {
+				$return_arr['redirect_url'] = $api_body['url'];
+			}
+		}
+
+		if ( ! empty( $api_body['error'] ) ) {
+			$error                 = ! empty( $api_body['error_response'] ) ? $api_body['error_response'] : $api_body['error'];
+			$return_arr['success'] = false;
+			$return_arr['error']   = $error;
+			Blink_Logger::log( 'process_repeat_payment error', array( 'error' => $error ) );
+		}
+
+		return $return_arr;
+	}
+
 	public function blink_handle_payment( $order_id ) {
 
 		Blink_Logger::log( 'handle_payment called', array( 'order_id' => $order_id ) );
@@ -305,7 +464,11 @@ class Blink_Payment_Handler {
 				$parsed_data['customer_email'] = sanitize_email( $request['customer_email'] );
 				$request                       = array_merge( $request, $parsed_data );
 			}
-			$response = $this->blink_process_credit_card( $order, $request );
+			if ( isset( $this->gateway->repeat_handler ) && $this->gateway->repeat_handler->blink_applies_to_request( $request ) ) {
+				$response = $this->blink_process_repeat_payment( $order, $request );
+			} else {
+				$response = $this->blink_process_credit_card( $order, $request );
+			}
 
 		}
 		if ( isset( $request['payment_by'] ) && $request['payment_by'] === 'google-pay' ) {

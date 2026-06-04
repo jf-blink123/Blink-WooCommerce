@@ -31,7 +31,6 @@ class Blink_Payment_Gateway extends WC_Payment_Gateway
 	public $repeat_frequency;
 	public $repeat_frequency_duration;
 	public $repeat_installments;
-	public $repeat_transaction_type;
 	public $configs;
 	public $host_url;
 	public $integration_type;
@@ -67,7 +66,6 @@ class Blink_Payment_Gateway extends WC_Payment_Gateway
 		$this->repeat_frequency          = $this->get_option('repeat_frequency', 'months');
 		$this->repeat_frequency_duration = max(1, (int) $this->get_option('repeat_frequency_duration', 1));
 		$this->repeat_installments       = max(1, (int) $this->get_option('repeat_installments', 12));
-		$this->repeat_transaction_type   = (int) $this->get_option('repeat_transaction_type', 2);
 		$this->api_key               = $this->testmode ? $this->get_option('test_api_key') : $this->get_option('api_key');
 		$this->secret_key            = $this->testmode ? $this->get_option('test_secret_key') : $this->get_option('secret_key');
 		$token                   = get_option('blink_admin_token');
@@ -103,8 +101,6 @@ class Blink_Payment_Gateway extends WC_Payment_Gateway
 		// if needed we can use this webhook
 		add_action('woocommerce_api_blink_gateway', array($this->transaction_handler, 'blink_webhook'));
 		add_action('woocommerce_thankyou_blink', array($this->transaction_handler, 'blink_check_response_for_order'));
-		// Create a repeat payment schedule once the customer's payment completes.
-		add_action('woocommerce_payment_complete', array($this->repeat_handler, 'blink_maybe_create_schedule'), 20);
 		add_filter('woocommerce_endpoint_order-received_title', array($this, 'blink_change_title'), 99);
 
 		add_filter('woocommerce_admin_order_should_render_refunds', array($this->refund_handler, 'blink_should_render_refunds'), 10, 3);

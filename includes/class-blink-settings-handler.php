@@ -229,18 +229,6 @@ class Blink_Settings_Handler {
 			),
 		);
 
-		$fields['repeat_transaction_type'] = array(
-			'title'       => __( 'Repeat Payment Type', 'blink-payment-gateway-for-woocommerce' ),
-			'type'        => 'select',
-			'description' => __( 'MOTO is recommended so the schedule can be created automatically without 3DS. ECOM requires 3DS, which cannot be completed unattended.', 'blink-payment-gateway-for-woocommerce' ),
-			'default'     => '2',
-			'options'     => array(
-				'2' => __( 'MOTO (recommended)', 'blink-payment-gateway-for-woocommerce' ),
-				'1' => __( 'ECOM', 'blink-payment-gateway-for-woocommerce' ),
-			),
-			'desc_tip'    => true,
-		);
-
 		// Debug settings
 		$fields['debug_mode'] = array(
 			'title'       => __( 'Debug mode', 'blink-payment-gateway-for-woocommerce' ),
