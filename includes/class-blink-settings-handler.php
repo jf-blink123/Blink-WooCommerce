@@ -173,6 +173,74 @@ class Blink_Settings_Handler {
 			}
 		}
 
+		// Repeat payment schedule settings
+		$fields['repeat_payments_title'] = array(
+			'title'       => __( 'Repeat Payment Schedule', 'blink-payment-gateway-for-woocommerce' ),
+			'type'        => 'title',
+			'description' => __( 'Automatically set up a recurring payment schedule when a customer completes a payment. The schedule is created against the completed card transaction.', 'blink-payment-gateway-for-woocommerce' ),
+		);
+
+		$fields['repeat_payments_enabled'] = array(
+			'title'             => __( 'Repeat Payments', 'blink-payment-gateway-for-woocommerce' ),
+			'label'             => __( 'Enable repeat payment schedule', 'blink-payment-gateway-for-woocommerce' ),
+			'type'              => 'checkbox',
+			'description'       => __( 'When enabled, a recurring schedule is created automatically after each successful card payment.', 'blink-payment-gateway-for-woocommerce' ),
+			'default'           => 'no',
+			'desc_tip'          => true,
+			'custom_attributes' => array(
+				'data-repeat-toggle' => 'true',
+			),
+		);
+
+		$fields['repeat_frequency'] = array(
+			'title'       => __( 'Payment Frequency', 'blink-payment-gateway-for-woocommerce' ),
+			'type'        => 'select',
+			'description' => __( 'How often each recurring payment is taken.', 'blink-payment-gateway-for-woocommerce' ),
+			'default'     => 'months',
+			'options'     => array(
+				'days'   => __( 'Days', 'blink-payment-gateway-for-woocommerce' ),
+				'weeks'  => __( 'Weeks', 'blink-payment-gateway-for-woocommerce' ),
+				'months' => __( 'Months', 'blink-payment-gateway-for-woocommerce' ),
+			),
+			'desc_tip'    => true,
+		);
+
+		$fields['repeat_frequency_duration'] = array(
+			'title'             => __( 'Frequency Interval', 'blink-payment-gateway-for-woocommerce' ),
+			'type'              => 'number',
+			'description'       => __( 'The interval between payments. For example "1" with a frequency of "Months" charges once a month.', 'blink-payment-gateway-for-woocommerce' ),
+			'default'           => '1',
+			'desc_tip'          => true,
+			'custom_attributes' => array(
+				'min'  => '1',
+				'step' => '1',
+			),
+		);
+
+		$fields['repeat_installments'] = array(
+			'title'             => __( 'Length of Payment Cycle', 'blink-payment-gateway-for-woocommerce' ),
+			'type'              => 'number',
+			'description'       => __( 'The total number of recurring payments to take. With a monthly frequency, 12 creates a 12 month schedule.', 'blink-payment-gateway-for-woocommerce' ),
+			'default'           => '12',
+			'desc_tip'          => true,
+			'custom_attributes' => array(
+				'min'  => '1',
+				'step' => '1',
+			),
+		);
+
+		$fields['repeat_transaction_type'] = array(
+			'title'       => __( 'Repeat Payment Type', 'blink-payment-gateway-for-woocommerce' ),
+			'type'        => 'select',
+			'description' => __( 'MOTO is recommended so the schedule can be created automatically without 3DS. ECOM requires 3DS, which cannot be completed unattended.', 'blink-payment-gateway-for-woocommerce' ),
+			'default'     => '2',
+			'options'     => array(
+				'2' => __( 'MOTO (recommended)', 'blink-payment-gateway-for-woocommerce' ),
+				'1' => __( 'ECOM', 'blink-payment-gateway-for-woocommerce' ),
+			),
+			'desc_tip'    => true,
+		);
+
 		// Debug settings
 		$fields['debug_mode'] = array(
 			'title'       => __( 'Debug mode', 'blink-payment-gateway-for-woocommerce' ),
